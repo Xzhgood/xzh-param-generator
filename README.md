@@ -18,7 +18,12 @@ API 路径 × 参数 **语义匹配** 的 fuzz payload 生成器。给一批路�
 ## 启动
 
 ```bash
-# WebUI(推荐)
+# 一键启停(推荐; macOS 可直接双击「一键启停.command」)
+./xzh.sh                # 无参数 = 切换: 未运行→启动, 运行中→关闭
+./xzh.sh start|stop|restart|status|log
+XZH_PORT=9000 ./xzh.sh start    # 自定义端口/地址: XZH_HOST=0.0.0.0
+
+# 或直接运行
 python3 webui.py                 # 默认 http://127.0.0.1:8899 并自动打开浏览器
 python3 webui.py --port 9000
 python3 webui.py --host 0.0.0.0  # 允许局域网访问(默认仅本机)
