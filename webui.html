@@ -127,8 +127,8 @@
       <div class="opt">payload 值
         <input type="text" id="value" value="1">
       </div>
-      <div class="opt">无匹配兜底参数数
-        <input type="number" id="fallback" value="3" min="0" step="1">
+      <div class="opt">无匹配兜底参数数(默认0=关闭,无匹配路径直接跳过)
+        <input type="number" id="fallback" value="0" min="0" step="1">
       </div>
       <div class="opt">清洗模式(脏数据过滤)
         <select id="clean">
@@ -157,7 +157,7 @@
       <button class="primary" id="go">生成 Payload(Ctrl+Enter)</button>
       <button id="demo" title="填入示例数据">示例</button>
     </div>
-    <div class="hint">路径行自带 ?a=1&b=2 的参数自动并入(紫色 ·url);上传类路径自动生成 Burp multipart 上传包;点击参数名可复制单个参数;兜底参数以灰色标记(得分 0)。</div>
+    <div class="hint">路径行自带 ?a=1&b=2 的参数自动并入(紫色 ·url);上传类路径自动生成 Burp multipart 上传包;点击参数名可复制单个参数;无匹配参数的路径默认直接跳过。</div>
   </section>
 
   <section class="panel">
@@ -209,7 +209,8 @@ function render(data) {
   LAST = data;
   const st = data.stats;
   $('#stats').textContent = `路径 ${st.paths} · 参数池 ${st.params} · payload ${st.payloads} 条`
-    + (st.dropped ? ` · 已过滤 ${st.dropped}` : '');
+    + (st.dropped ? ` · 已过滤 ${st.dropped}` : '')
+    + (st.no_match ? ` · 无匹配跳过 ${st.no_match}` : '');
   const box = $('#results');
   if (!data.results.length) {
     box.innerHTML = (data.dropped_lines && data.dropped_lines.length
@@ -218,9 +219,12 @@ function render(data) {
       + '<div class="empty">没有生成任何结果 — 请检查路径输入</div>';
     return;
   }
-  const droppedHtml = data.dropped_lines && data.dropped_lines.length
+  const droppedHtml = (data.dropped_lines && data.dropped_lines.length
     ? `<details class="dropped"><summary>已过滤 ${st.dropped}${st.dropped > data.dropped_lines.length ? '+' : ''} 条静态/无效路径(点击查看)</summary><pre>${esc(data.dropped_lines.join('\n'))}</pre></details>`
-    : '';
+    : '')
+    + (data.no_match && data.no_match.length
+      ? `<details class="dropped"><summary>${st.no_match} 条路径无匹配参数已跳过(点击查看)</summary><pre>${esc(data.no_match.join('\n'))}</pre></details>`
+      : '');
   box.innerHTML = droppedHtml + data.results.map((item, idx) => {
     const chips = item.params.map(p =>
       `<span class="chip ${p.src === 'query' ? 's-src' : scoreClass(p.score)}"
@@ -242,7 +246,7 @@ function render(data) {
         ${item.upload ? '<span class="badge up">上传接口</span>' : ''}
         <span class="count">${item.params.length} 参数 · 4 变体</span>
         <button class="mini" data-copyparams="${idx}" title="复制全部参数名(逗号分隔)">复制参数</button></div>
-      <div class="chips">${chips || '<span class="none">无匹配(已兜底)</span>'}</div>
+      <div class="chips">${chips || '<span class="none">无匹配参数</span>'}</div>
       ${rows}${upSec}
     </div>`;
   }).join('');

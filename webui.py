@@ -49,7 +49,7 @@ def generate(data):
     value = str(opts.get("value", "1"))
     json_str = bool(opts.get("json_str", False))
     generic = bool(opts.get("generic", False))
-    fallback = max(int(opts.get("fallback", 3) or 0), 0)
+    fallback = max(int(opts.get("fallback", 0) or 0), 0)
     engine = opts.get("engine", "builtin")
     clean_mode = opts.get("clean", "loose")
     base_url = str(opts.get("base_url", "") or "").strip()
@@ -69,6 +69,7 @@ def generate(data):
     host = urlsplit(base_url).netloc if base_url else ""
 
     results = []
+    no_match = []
     for line in paths:
         p_only, qparams = core.split_query_params(line)
         items, seen_names = [], set()
@@ -95,6 +96,9 @@ def generate(data):
                 add(p, s)
 
         names = [it["name"] for it in items]
+        if not names:  # 无匹配且兜底关闭 → 跳过该路径
+            no_match.append(path)
+            continue
         q_full, q_empty, j_full, j_empty = core.make_payloads(names, value, json_str)
         if base_url:
             base = base_url.rstrip("/")
@@ -121,8 +125,10 @@ def generate(data):
     return {
         "results": results,
         "dropped_lines": dropped[:MAX_DROPPED],
+        "no_match": no_match[:MAX_DROPPED],
         "stats": {"paths": len(paths), "params": len(params),
-                  "payloads": len(results) * 4, "dropped": len(dropped)},
+                  "payloads": len(results) * 4, "dropped": len(dropped),
+                  "no_match": len(no_match)},
     }
 
 

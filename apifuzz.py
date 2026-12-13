@@ -31,7 +31,7 @@ xzh 参数生成器 (apifuzz.py) — API 路径 × 参数 语义匹配 & fuzz pa
   --sep '/'         oneline 模式的变体分隔符
   --base-url URL    把 query 变体补全为完整 URL
   --generic         给所有路径追加通用参数(page/size/status/token...)
-  --fallback N      某路径无语义匹配时兜底附加 N 个通用参数(默认 3, 0 关闭)
+  --fallback N      某路径无语义匹配时兜底附加 N 个通用参数(默认 0=关闭, 关闭时无匹配路径直接跳过)
   --json-str        JSON 变体中的值强制输出为字符串
   --engine builtin|argos          中文翻译引擎(词表含中文时才有意义):
                     builtin=内置中文/拼音词典(默认, 零依赖零联网)
@@ -509,8 +509,8 @@ def score_param(param: str, aff_full: frozenset, aff_toks: frozenset,
     return round(best, 2)
 
 
-def match_params(path, params, threshold=0.6, top_n=0, verbose=False, fallback=3):
-    """返回 (路径, [(得分, 参数名), ...]); 无匹配时按 fallback 兜底附加通用参数"""
+def match_params(path, params, threshold=0.6, top_n=0, verbose=False, fallback=0):
+    """返回 (路径, [(得分, 参数名), ...]); 无匹配且 fallback=0 时返回空列表(调用方跳过该路径)"""
     raw, ptoks, numeric = parse_path(path)
     listy = bool(ptoks & LISTY_TOKENS)
     aff_full, aff_toks = build_affinity(ptoks, numeric)
@@ -650,7 +650,8 @@ def main():
     ap.add_argument("--sep", default="/", help="oneline 变体分隔符(默认 /)")
     ap.add_argument("--base-url", dest="base_url", default="", help="query 变体补全的 URL 前缀")
     ap.add_argument("--generic", action="store_true", help="所有路径追加通用参数")
-    ap.add_argument("--fallback", type=int, default=3, help="无匹配时兜底通用参数数(默认3)")
+    ap.add_argument("--fallback", type=int, default=0,
+                    help="无匹配时兜底附加的通用参数数(默认 0=关闭, 关闭时无匹配路径直接跳过)")
     ap.add_argument("--engine", choices=["builtin", "argos"], default="builtin",
                     help="中文翻译引擎(默认 builtin 内置词典)")
     ap.add_argument("--clean", choices=["loose", "strict", "off"], default="loose",
@@ -681,7 +682,10 @@ def main():
             else:
                 _raw, pairs = match_params(p_only, params or [], ARGS.threshold,
                                            ARGS.top, ARGS.verbose, ARGS.fallback)
-                results.append((p_only, [p for _, p in pairs]))
+                if pairs:
+                    results.append((p_only, [p for _, p in pairs]))
+                else:
+                    sys.stderr.write(f"[skip] {p_only}: 无匹配参数, 已跳过\n")
     else:
         if ARGS.paths_file:
             paths = load_lines(ARGS.paths_file)
@@ -709,13 +713,20 @@ def main():
                 sys.stderr.write(f"[clean] 已过滤 {len(dropped)} 条静态/无效路径: {preview}\n")
         if not paths:
             ap.error("清洗后没有可用路径(可加 --clean off 关闭过滤)")
+        skipped = []
         for path in paths:
             p_only, qparams = split_query_params(path)
             _raw, pairs = match_params(p_only, params, ARGS.threshold,
                                        ARGS.top, ARGS.verbose, ARGS.fallback)
             qset = set(qparams)
             names = qparams + [p for _, p in pairs if p not in qset]
+            if not names:
+                skipped.append(p_only)
+                continue
             results.append((p_only, names))
+        if skipped:
+            sys.stderr.write(f"[skip] {len(skipped)} 条路径无匹配参数已跳过(可加 --fallback N 开启兜底): "
+                             f"{'; '.join(skipped[:6])}{' ...' if len(skipped) > 6 else ''}\n")
 
     out = render(results, ARGS.oneline, ARGS.sep, ARGS.base_url)
     if ARGS.burp:

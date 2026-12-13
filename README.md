@@ -55,7 +55,7 @@ python3 apifuzz.py --paths raw_dump.txt --burp          # 脏数据清洗 + 上�
 | 0.85/0.6 | 全名模糊匹配(≥0.85 / ≥0.78) |
 | 0.7 | 参数 token 命中亲和表(泛化 token 除外) |
 | 0.65/0.45 | 通用参数(page/status/token…):列表类路径 / 其他路径 |
-| 0 | 无匹配时的兜底参数(`--fallback N` 控制) |
+| 0 | 兜底参数(`--fallback N`,**默认 0 关闭**;关闭时无匹配路径直接跳过) |
 
 阈值 `--threshold`(默认 0.6)越低参数越多;`--verbose` 查看打分明细。
 
@@ -65,7 +65,7 @@ python3 apifuzz.py --paths raw_dump.txt --burp          # 脏数据清洗 + 上�
 --threshold 0.6      匹配阈值          --top 0          每路径参数上限(0=不限)
 --value 1            payload 值        --json-str       JSON 值强制字符串
 --clean loose        清洗模式(loose/strict/off)         --generic       追加通用参数
---fallback 3         无匹配兜底数      --base-url URL   GET 变体补全完整 URL
+--fallback 0         无匹配兜底数(默认关闭)              --base-url URL   GET 变体补全完整 URL
 --burp               上传路径生成 Burp 上传包             --upload-file   上传包文件名
 --engine builtin     中文翻译兜底(builtin/argos, 均为本地推理)
 --oneline            单行输出: 路径<TAB>变体1/变体2/变体3/变体4
