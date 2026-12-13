@@ -1,0 +1,7 @@
+/api/login
+/api/user/register
+/api/sms/send
+/api/order/detail/123
+/api/goods/list
+/api/upload/avatar
+/api/admin/dept/add
