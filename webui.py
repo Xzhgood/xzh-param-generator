@@ -39,61 +39,46 @@ def split_params_text(text):
     return out
 
 
-def generate(data):
-    paths = list((data.get("paths") or "").splitlines())
-    params = split_params_text(data.get("params") or "")
-    opts = data.get("options") or {}
-
-    threshold = min(max(float(opts.get("threshold", 0.6)), 0.0), 1.0)
-    top = max(int(opts.get("top", 0) or 0), 0)
-    value = str(opts.get("value", "1"))
-    json_str = bool(opts.get("json_str", False))
-    generic = bool(opts.get("generic", False))
-    fallback = max(int(opts.get("fallback", 0) or 0), 0)
-    engine = opts.get("engine", "builtin")
-    clean_mode = opts.get("clean", "loose")
-    base_url = str(opts.get("base_url", "") or "").strip()
-    upload_file = str(opts.get("filename", "test.txt") or "test.txt")
-    upload_content = str(opts.get("filecontent", "test") or "test")
-
-    # core 内部翻译引擎守卫读取 core.ARGS.engine
-    core.ARGS = types.SimpleNamespace(engine=engine)
-
-    if generic:
-        seen = set(params)
-        params += [g for g in core.GENERIC if not (g in seen or seen.add(g))]
-
-    # 输入清洗: 提取真路径 + 滤掉静态资源/无效行
-    paths, dropped = core.clean_paths(paths, clean_mode)
-
+def match_paths(paths, params, *, threshold, top, fallback, value, json_str,
+                base_url, upload_file, upload_content, denoise=True):
+    """对已清洗路径逐条语义匹配 + 生成 payload 卡片"""
     host = urlsplit(base_url).netloc if base_url else ""
-
+    denoised_total = 0
+    if denoise:
+        params, noise = core.filter_noise_params(params)
+        denoised_total = len(noise)
     results = []
     no_match = []
     for line in paths:
         p_only, qparams = core.split_query_params(line)
         items, seen_names = [], set()
 
-        def add(name, score, src=None):
+        def add(name, score, src=None, reason=None):
             if name and name not in seen_names:
                 seen_names.add(name)
-                items.append({"name": name, "score": score, **({"src": src} if src else {})})
+                it = {"name": name, "score": score}
+                if src:
+                    it["src"] = src
+                if reason:
+                    it["reason"] = reason
+                items.append(it)
 
-        # 路径自带 ?a=1&b=2 → 白捡的真实参数, 放最前
+        # 路径自带 ?a=1&b=2 → 白捡的真实参数, 放最前(过滤掉纯路由键如 act=xxx)
         for q in qparams:
-            add(q, 1.0, "query")
+            if q.lower() not in core.ROUTE_QUERY_KEYS:
+                add(q, 1.0, "query", "query")
 
         if "," in p_only:  # 「/api/pay,order_id,amount」→ 强制指定参数, 不做匹配
             parts = [x for x in p_only.split(",") if x.strip()]
             path, forced_flag = parts[0].strip(), True
             for p in (split_params_text(",".join(parts[1:])) if len(parts) > 1 else []):
-                add(p, 1.0)
+                add(p, 1.0, reason="forced")
         else:
             path, forced_flag = p_only, False
-            pairs = (core.match_params(p_only, params, threshold, top_n=top,
-                                       fallback=fallback)[1] if params else [])
-            for s, p in pairs:
-                add(p, s)
+            pairs = (core.match_params_ex(line, params, threshold, top_n=top,
+                                          fallback=fallback, denoise=False)[1] if params else [])
+            for s, p, r in pairs:
+                add(p, s, reason=r)
 
         names = [it["name"] for it in items]
         if not names:  # 无匹配且兜底关闭 → 跳过该路径
@@ -113,7 +98,7 @@ def generate(data):
         }
 
         # 上传类路径 → 额外生成 Burp multipart 上传包(作为第 5 个可复制变体)
-        if core.is_upload_path(path, names):
+        if core.is_upload_path(line, names):
             fp = core.pick_file_param(names)
             item["upload"] = core.make_upload_packet(
                 path, host=host, file_param=fp,
@@ -121,6 +106,41 @@ def generate(data):
                 value=value, filename=upload_file, content=upload_content)
 
         results.append(item)
+    return results, no_match, denoised_total
+
+
+def generate(data):
+    paths = list((data.get("paths") or "").splitlines())
+    params = split_params_text(data.get("params") or "")
+    opts = data.get("options") or {}
+
+    threshold = min(max(float(opts.get("threshold", 0.6)), 0.0), 1.0)
+    top = max(int(opts.get("top", 0) or 0), 0)
+    value = str(opts.get("value", "1"))
+    json_str = bool(opts.get("json_str", False))
+    generic = bool(opts.get("generic", False))
+    fallback = max(int(opts.get("fallback", 0) or 0), 0)
+    engine = opts.get("engine", "builtin")
+    clean_mode = opts.get("clean", "loose")
+    base_url = str(opts.get("base_url", "") or "").strip()
+    upload_file = str(opts.get("filename", "test.txt") or "test.txt")
+    upload_content = str(opts.get("filecontent", "test") or "test")
+    denoise = bool(opts.get("denoise", True))
+
+    # core 内部翻译引擎守卫读取 core.ARGS.engine
+    core.ARGS = types.SimpleNamespace(engine=engine)
+
+    if generic:
+        seen = set(params)
+        params += [g for g in core.GENERIC if not (g in seen or seen.add(g))]
+
+    # 输入清洗: 提取真路径 + 滤掉静态资源/无效行
+    paths, dropped = core.clean_paths(paths, clean_mode)
+
+    results, no_match, denoised_cnt = match_paths(
+        paths, params, threshold=threshold, top=top, fallback=fallback,
+        value=value, json_str=json_str, base_url=base_url,
+        upload_file=upload_file, upload_content=upload_content, denoise=denoise)
 
     return {
         "results": results,
@@ -128,7 +148,7 @@ def generate(data):
         "no_match": no_match[:MAX_DROPPED],
         "stats": {"paths": len(paths), "params": len(params),
                   "payloads": len(results) * 4, "dropped": len(dropped),
-                  "no_match": len(no_match)},
+                  "no_match": len(no_match), "denoised": denoised_cnt},
     }
 
 

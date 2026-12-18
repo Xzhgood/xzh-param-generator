@@ -150,7 +150,8 @@
         </select>
       </div>
       <div class="opt wide ck"><input type="checkbox" id="jsonstr"><label for="jsonstr">JSON 值强制字符串</label>
-        <input type="checkbox" id="generic"><label for="generic">追加通用参数</label></div>
+        <input type="checkbox" id="generic"><label for="generic">追加通用参数</label>
+        <input type="checkbox" id="denoise" checked><label for="denoise">滤除前端 UI/CSS 噪声词</label></div>
     </div>
 
     <div class="btns">
@@ -209,6 +210,7 @@ function render(data) {
   LAST = data;
   const st = data.stats;
   $('#stats').textContent = `路径 ${st.paths} · 参数池 ${st.params} · payload ${st.payloads} 条`
+    + (st.denoised ? ` · 滤噪声 ${st.denoised}` : '')
     + (st.dropped ? ` · 已过滤 ${st.dropped}` : '')
     + (st.no_match ? ` · 无匹配跳过 ${st.no_match}` : '');
   const box = $('#results');
@@ -225,11 +227,16 @@ function render(data) {
     + (data.no_match && data.no_match.length
       ? `<details class="dropped"><summary>${st.no_match} 条路径无匹配参数已跳过(点击查看)</summary><pre>${esc(data.no_match.join('\n'))}</pre></details>`
       : '');
+  const REASON_ZH = {exact:'自身精确', slot:'实体槽位', path:'路径重合', synonym:'同义推断', fuzzy:'拼写模糊', token:'词根亲和', query:'通用查询', id:'数字ID', forced:'强制指定', fallback:'兜底', url:'URL自带'};
   box.innerHTML = droppedHtml + data.results.map((item, idx) => {
-    const chips = item.params.map(p =>
-      `<span class="chip ${p.src === 'query' ? 's-src' : scoreClass(p.score)}"
-             title="${p.src === 'query' ? '来自URL自带的参数' : '匹配得分 ' + p.score}(点击复制)"
-             data-name="${esc(p.name)}">${esc(p.name)}<i>${p.src === 'query' ? 'url' : p.score}</i></span>`).join('');
+    const chips = item.params.map(p => {
+      const rkey = p.src === 'query' ? 'url' : (p.reason || '');
+      const rlabel = REASON_ZH[rkey] || '';
+      const tip = p.src === 'query' ? '来自URL自带的参数(点击复制)' : `${rlabel ? rlabel + ' · ' : ''}匹配得分 ${p.score}(点击复制)`;
+      return `<span class="chip ${p.src === 'query' ? 's-src' : scoreClass(p.score)}"
+             title="${esc(tip)}"
+             data-name="${esc(p.name)}">${esc(p.name)}<i>${p.src === 'query' ? 'url' : p.score}</i></span>`;
+    }).join('');
     const rows = item.payloads.map((pl, i) =>
       `<div class="prow">
          <span class="plabel l${i}">${LABELS[i]}</span>
@@ -269,6 +276,7 @@ async function generate() {
         base_url: $('#baseurl').value.trim(),
         engine: $('#engine').value,
         clean: $('#clean').value,
+        denoise: $('#denoise').checked,
         filename: $('#filename').value.trim() || 'test.txt',
       }
     };
